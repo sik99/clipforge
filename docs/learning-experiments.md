@@ -18,6 +18,7 @@ Possible practices to select for an experiment:
 
 - Define the question, workload, resource budget, correctness checks, and success criteria before running it. Compare sustainable throughput at agreed latency and error targets rather than treating a higher throughput number alone as success.
 - Establish a baseline, separate warm-up from measurement, and repeat runs. Compare a change under comparable workload and environment conditions, recording intentional differences.
+- A scenario introduced in a later version can also be run against earlier versions when a historical comparison would answer the question. Use comparable conditions and record material version or environment differences.
 - Check that the load generator has headroom. Separate application saturation from limits of the generator, host, routing, storage, or network.
 - Check correctness alongside jobs completed per minute, API latency and completion percentiles, errors, resource use, CPU throttling, garbage collection, database waits, queue length, and oldest-job age. A fast acknowledgment is different from a successfully completed conversion.
 - Vary encoder threading, concurrent jobs within one process, and independently deployed instances as separate variables. Adding replicas with additional resource budgets can model added nodes within host capacity; a fixed-total-budget comparison answers a different efficiency question.

@@ -24,7 +24,7 @@ The following types apply to `POST /api/v1/jobs/{jobId}/source`. Each returns HT
 
 - **Type** `/problems/job-ended`
 - **HTTP status** `409 Conflict`
-- **When it occurs** The job succeeded, failed, was cancelled, or was abandoned. This type takes precedence if an ended job also has an accepted source.
+- **When it occurs** The job succeeded, failed, was cancelled, or was abandoned. This includes a waiting job whose deadline has been reached at the [upload admission decision](project-brief.md#stage-duration-and-transfer-limits). This type takes precedence if an ended job also has an accepted source.
 - **Caller action** Stop attempting to upload to this job.
 
 ## Generic request errors
