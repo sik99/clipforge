@@ -508,6 +508,25 @@ If a queue is introduced, messages can carry job identifiers, media references, 
 
 Object APIs use independently addressable objects; path-like keys do not imply filesystem semantics. Remote streaming versus local staging depends on format seekability and workload. Per-host caches or pre-staging add coordination and locality concerns and are optional optimizations.
 
+### Crash and recovery matrix
+
+After a ClipForge process crash, committed source acceptance and result publication survive with their media, subject to normal retention. After host power loss, reconcile the SQLite records and media that survive. Use the acceptance and success commits as evidence of completion in both cases.
+
+| Interruption point | Durable SQLite state | Media files that may exist | Caller-visible outcome | Startup action |
+| --- | --- | --- | --- | --- |
+| Upload interrupted before acceptance, even after the last byte was written | No source acceptance or recorded attempt end. Prior waiting deadline. | Partial or complete private upload file. | Same job can accept a new upload if the deadline is still ahead. Otherwise, Abandoned. | Keep the file private and apply the existing deadline. Clean up when safe. |
+| Source accepted before worker pickup. Upload HTTP 204 received or lost. | Source accepted and Ready. | Complete accepted source. | Status confirms acceptance even if the response was lost. | Preserve acceptance and make the job available to the worker in its original order. |
+| FFprobe or FFmpeg interrupted | Processing, with no committed outcome. | Accepted source and possible private output. A child process may still be stopping. | Job remains unfinished. Result pending. | Retry eligible work with a separate private output file. Protect files the prior child may still use. |
+| FFmpeg finished writing before success was committed | Processing, with no committed outcome. | Accepted source and complete private output. | Result pending. | Discard the old output when safe, retry conversion, and publish one result on success. |
+| Success committed before the crash | Succeeded, with a result expiration deadline. | Published result until normal cleanup. Source may remain. | Download available until expiry. | Preserve success and the original deadline. |
+| Cancellation committed while upload or processing was still stopping | Cancelled. | Private attempt files and possibly an accepted source. Active work may still hold files. | Status shows Cancelled. Repeating cancellation returns HTTP 204. | Exclude the job from retry. Finish stop handling and apply safe cleanup and retention. |
+| Host power loss. Required accepted source is confirmed missing. | Acceptance survived for an unfinished job. | The required source is missing. | Failed with `source_missing`. | Record the failure. |
+| Host power loss. Published result is missing before expiry. | Success and the expiration deadline survived. | Published result is missing. Source may remain. | Status can still report available. Download returns HTTP 500. | Preserve success and its original deadline. Log the storage failure on download. |
+
+Only the current conversion attempt can publish. Old attempt files remain protected until ClipForge stops the prior writer or establishes that it no longer uses them. The point at which recovery confirms a missing required source remains open.
+
+The [process recovery verification scenario](project-brief.md#v1-verification) interrupts ClipForge after FFmpeg finishes writing and before SQLite records success. It checks that the old output stays private, the job is retried, and the recovered job publishes a single result.
+
 ## Job-metadata persistence
 
 The owner selected [SQLite](https://www.sqlite.org/whentouse.html) for v1 job information. It offers embedded relational storage, transactions, and SQL querying without a separate database service; it allows only one writer at a time per database file. The comparison also considered [LiteDB](https://www.litedb.org/), an embedded .NET document database; ordinary JSON files, which require application design for reliable updates, concurrent access, querying, and schema evolution; and [PostgreSQL](https://www.postgresql.org/docs/current/tutorial-arch.html), a client/server relational database with an additional service to operate.
@@ -659,6 +678,64 @@ TypeScript is already selected. Vite with its development server is an additiona
 Future worker extraction is a separate evolution candidate: heavy job processing could run in separately started workers, potentially with multiple instances, while the combined frontend/API host continues accepting requests and reporting stored information. This does not require moving frontend hosting to another process or selecting a distinct API gateway product. It does not change the confirmed single-conversion v1 policy. Worker extraction timing, communication/queue technology, ownership, and future resource/concurrency policies remain open.
 
 The owner chose direct local execution for v1. Run the combined ASP.NET Core host with independently installed FFmpeg. Docker remains an option for a later packaging or multi-instance exercise.
+
+### Single-machine architecture
+
+Normal local execution on the owner's computer.
+
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    edgeLabelBackground: "#f8fafc"
+  flowchart:
+    rankSpacing: 32
+    nodeSpacing: 30
+---
+flowchart TB
+    subgraph Machine["Owner's computer"]
+        direction TB
+        Browser["Browser<br/>Runs frontend"]
+
+        subgraph App["ClipForge · One ASP.NET Core process"]
+            direction LR
+            Frontend["Built frontend files"]
+            Api["Minimal API"]
+            Worker["Background worker"]
+            Frontend ~~~ Api ~~~ Worker
+        end
+
+        subgraph Tools["Media child processes"]
+            direction LR
+            Probe["FFprobe<br/>Inspects source"]
+            Convert["FFmpeg<br/>Converts video"]
+            Probe ~~~ Convert
+        end
+
+        subgraph Storage["Local storage · may share a volume"]
+            direction LR
+            Database[("SQLite database file<br/>Job records")]
+            Media["Local media files<br/>Sources and results"]
+            Database ~~~ Media
+        end
+
+        Browser <-->|"Same-origin HTTP<br/>localhost over loopback"| App
+        App -->|"Worker launches"| Tools
+        App <-->|"Reads and writes local files"| Storage
+    end
+
+    style Machine fill:#f8fafc,stroke:#8293a8,color:#17283a
+    style App fill:#eaf3ff,stroke:#6585ab,color:#183550
+    style Tools fill:#f1eef8,stroke:#8c80a6,color:#29243c
+    style Storage fill:#eef5f1,stroke:#78978a,color:#203b34
+    classDef item fill:#ffffff,stroke:#8293a8,color:#17283a
+    class Browser,Frontend,Api,Worker,Probe,Convert,Database,Media item
+```
+
+The host binds to IPv4 and IPv6 loopback where available and accepts only `localhost` as the HTTP host. ASP.NET Core serves the built frontend. The browser runs it and calls the same-origin API. The background worker launches FFprobe and FFmpeg directly and runs one conversion at a time in normal operation.
+
+The SQLite database and media are local files that may share volume capacity. See [storage and independent workers](#storage-and-independent-workers).
 
 ## Measurement and topology limits
 

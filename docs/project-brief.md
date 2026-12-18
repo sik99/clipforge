@@ -87,6 +87,99 @@ The owner deferred the final manual API GUI choice (Swagger UI, Scalar, Postman,
 - Once an interrupted upload attempt has stopped, an eligible retry can begin while its partial file awaits periodic cleanup. The owner accepts the risk that those retained bytes can cause the retry to run out of disk space. The existing storage-capacity failure policy applies. Partial files follow the [hourly media cleanup policy](#converted-result-retention). The safe deletion mechanism remains open.
 - Shared access to conversions and results among trusted callers is acceptable in v1; per-user isolation is not required. Access is limited to the owner's computer, and the v1 API allows access without credentials; application-level authentication is not required. Revisit access policy before enabling access from other machines.
 
+### Job lifecycle
+
+The state names describe the workflow. The public status shape is open.
+
+```mermaid
+stateDiagram-v2
+    state "Waiting for upload" as Waiting
+    state "Uploading" as Upload
+    state "Ready" as Ready
+    state "Processing" as Processing
+    state "Cancelled<br/>Work may still be stopping" as Cancelled
+    state "Abandoned" as Abandoned
+    state "Failed" as Failed
+    state "Succeeded" as Succeeded
+
+    [*] --> Waiting : Job created
+    Waiting --> Upload : Upload starts before deadline
+    Upload --> Waiting : Attempt stopped before deadline
+    Upload --> Ready : Complete source accepted
+    Ready --> Processing : Worker picks up job
+    Processing --> Succeeded : Success
+    Processing --> Failed : Failure
+    Waiting --> Abandoned : Deadline reached
+    Upload --> Abandoned : Deadline reached after<br/>empty upload or server restart
+    Waiting --> Cancelled : Cancel before deadline
+    Upload --> Cancelled : Cancel wins over source acceptance
+    Ready --> Cancelled : Cancel
+    Processing --> Cancelled : Cancel wins over result publication
+
+    classDef phase fill:#edf5ff,stroke:#527da7,color:#142d46
+    classDef terminal fill:#f3f4f6,stroke:#737b89,color:#202835
+    classDef success fill:#e9f6ec,stroke:#56876a,color:#183825
+    class Waiting,Upload,Ready,Processing phase
+    class Abandoned,Cancelled,Failed terminal
+    class Succeeded success
+```
+
+The return arrow uses the deadline for the next upload attempt. A reservation made before the deadline allows the upload to continue past it. See [stage-duration and transfer limits](#stage-duration-and-transfer-limits) for the deadline checks after an empty upload or server restart.
+
+SQLite commit order decides the cancellation races. Acceptance first still permits upload HTTP 204 and leaves the job cancellable until a terminal outcome is recorded. Publication first preserves success and cancellation returns HTTP 409. A recorded cancellation is terminal even while active work is stopping.
+
+Result expiration ends availability for new downloads. During recovery, a confirmed missing source that an unfinished job still requires yields `source_missing`. The point at which recovery records that failure remains open.
+
+### Browser-to-result sequence
+
+Successful path from one Start action to a saved download. API and Worker are roles inside the same ClipForge application process.
+
+```mermaid
+---
+config:
+  sequence:
+    mirrorActors: false
+---
+sequenceDiagram
+    participant B as Browser
+    participant A as API
+    participant D as SQLite
+    participant W as Worker
+
+    B->>B: User selects Start
+    B->>A: POST /api/v1/jobs<br/>sourceFilename and outputFormat in JSON<br/>Idempotency-Key header
+    A->>D: Record job and conversion options
+    A-->>B: 201 Created with jobId
+
+    B->>A: POST /api/v1/jobs/{jobId}/source<br/>Raw video bytes (application/octet-stream)
+    A->>A: Reserve upload slot, then stream to file
+    A->>D: Record source acceptance and readiness
+    Note over A,D: Upload accepted
+    A-->>B: 204 No Content
+
+    par Browser polling can overlap with conversion
+        loop Until a terminal outcome is observed
+            B->>A: GET /api/v1/jobs/{jobId}
+            A->>D: Read job status
+            A-->>B: 200 OK with status and result availability
+        end
+    and Worker processes the job
+        W->>D: Select ready job and record processing
+        W->>W: Inspect source with FFprobe
+        W->>W: Convert with FFmpeg
+        W->>D: Record success after storing complete output
+        Note over D,W: Result available
+    end
+
+    B->>A: GET /api/v1/jobs/{jobId}/result
+    A-->>B: 200 OK, stream as attachment
+    Note over B: Download complete
+```
+
+Each job has one upload slot. In the parallel (`par`) block, browser polling and worker processing can overlap. Upload acceptance and result availability are server-side events. Download completion is when the browser finishes receiving and saving the file.
+
+The browser manages the attachment transfer. Automatic download versus a Download button remains open. See [API contract and compatibility](#api-contract-and-compatibility) for the routes and [V1 verification](#v1-verification) for the timing baseline.
+
 ## Converted-result retention
 
 - Once ClipForge records conversion success, the success record and complete result survive a ClipForge server process crash, subject to the normal result retention policy. After host power loss, reconcile the surviving job records and media.
@@ -131,6 +224,33 @@ The owner deferred the final manual API GUI choice (Swagger UI, Scalar, Postman,
 - While a job is waiting for an initial upload or retry, expose the server-calculated cutoff for starting it as the absolute timestamp `uploadStartDeadline` in job status. The client can show the available retry window without reproducing timeout rules or assuming the default duration. This deadline does not limit an active transfer, and the server remains authoritative when admitting an upload. Omit the deadline outside the upload-waiting stage. Timestamp precision remains open.
 - A waiting job becomes ineligible for upload at its saved deadline and ends in the terminal Abandoned state. When deciding whether to reserve an upload attempt or accept cancellation for a waiting job, compare the server time at that decision with the saved deadline. If the deadline has been reached, record abandonment if needed and return HTTP 409. For an upload request, use [`/problems/job-ended`](api-problems.md#job-ended). A reservation made before the cutoff allows the active transfer to continue past it. A later submission after abandonment requires a new job. Retain the abandoned job in history under the existing policy.
 - Queued jobs have no queue-wait timeout or automatic expiration. They remain eligible until processed, failed, or cancelled. This is separate from the confirmed abandonment deadline for jobs awaiting an initial upload or retry, conversion-attempt timeout, and converted-result expiration.
+
+### Deadlines and retention
+
+Creation idempotency, upload waiting, converted-result retention, and diagnostic source retention load their durations at server startup. New windows use the current setting. Saved deadlines survive restart and configuration changes.
+
+| Policy | Starts when | V1 default or decision | Across server restart | At expiry or next action |
+| --- | --- | --- | --- | --- |
+| Browser job creation | Each request starts. The retry pause starts on detection of a potentially transient failure. | 3 seconds per attempt. One automatic retry after 1 second. | A retry reuses the original key and creation data. | After the retry, report unconfirmed creation if the outcome is still uncertain. |
+| **Creation idempotency** | Job creation is durably recorded. | **24 hours, fixed per key.** Configurable. Replays never extend it. | Preserve the key's deadline. | Key reuse is a new submission. The original job stays. Cleanup of expired key associations runs separately. Its cadence is open. |
+| **Waiting for upload** | Job is created, or an interrupted upload is recorded as ended and the job returns to waiting. | **24 hours per waiting period.** Configurable. An empty upload keeps the saved deadline. | Keep the saved deadline, including recovery with no recorded attempt end. | While waiting, the job becomes Abandoned. Upload and cancellation requests at or after the cutoff return HTTP 409. |
+| Active upload or download | Transfer is active. | Kestrel transport safeguards. Verify stalled-transfer behavior at setup. | An interrupted transfer may be retried if the job or result is still eligible. | Safeguards can stop a stalled transfer. An eligible retry starts at byte zero. |
+| Browser status reads and polling | Each read starts. The poll delay starts when that read completes or fails. | 3 seconds for a full response. Configurable 2 seconds between reads. | An open browser keeps polling after transient failures. | A read timeout uses the ordinary poll delay. A terminal outcome or definitive read error stops polling. |
+| Ready queue | Complete source acceptance records readiness. | No queue timeout. | A recovered eligible job keeps its original order. | The job remains eligible until processed, failed, or cancelled. |
+| Idle worker polling | A worker query finds no ready job. | 1 second before querying again. | The worker checks for ready work on startup. | Query SQLite again. After conversion, query as soon as the worker is free. |
+| FFprobe inspection | Each inspection starts. | **30 seconds, provisional.** Revisit after representative measurements. | Restart recovery may rerun inspection for eligible unfinished work. | Stop the probe, capture the inspection failure and diagnostics, and proceed if conversion can run. |
+| FFmpeg conversion | Each conversion attempt starts. | **30 minutes, provisional.** Configurable. Select the release default after measurements. | Eligible unfinished work gets a new attempt. | Stop conversion and record `conversion_timeout`. No automatic retry for this failure. |
+| Outcome-write retries | SQLite fails to record a finished conversion's outcome. | Bounded retry budget. Exact budget open. | After storage is restored and ClipForge restarts, recover eligible unfinished work. | Stop the worker if the budget is exhausted. New jobs and uploads return HTTP 503 until restart. |
+| **Converted result** | The successful result first becomes available. | **7 days.** Configurable. Downloads never extend it. | Preserve the result deadline. | New downloads return HTTP 410. Admitted downloads may finish. Physical deletion follows safe cleanup. |
+| Source after successful conversion | Result becomes available and no diagnostic retention applies. | Eligible for safe cleanup immediately. | Apply cleanup eligibility and protect files still in use. | The background cleanup pass may delete the source when safe. |
+| Diagnostic source | Terminal outcome is recorded for a job with an inspection or conversion failure. | **60 days.** Configurable. Maintenance can release a terminal job's source early. | Preserve recorded deadlines and explicit releases. | The source becomes eligible for safe cleanup. |
+| Media-file cleanup | First pass after startup once safe files can be identified. | 1 hour between passes. | Uploads may resume as soon as job eligibility is known. | Delete eligible files that are safe to remove. Retry blocked deletions in a later pass. |
+| Diagnostic logs | Timing reference open pending logging technology. | About 60 days is tentative. Rotation and cleanup granularity are open. | Reload and restart details are open. | Old log files become eligible for deletion. |
+| Job history and stored failure information | Job information is recorded. | Indefinite in v1. | Retain history across restarts. | No age-based deletion. |
+
+The job status exposes `uploadStartDeadline` while the job is waiting and `result.expiresAt` after publication. The creation-key deadline stays server-side. An upload reserved before the waiting deadline can run past it.
+
+Related policies cover [creation idempotency](#api-contract-and-compatibility), [converted-result retention](#converted-result-retention), [source-video cleanup](#source-video-cleanup), and [log and job-history retention](#log-retention-and-stored-failure-information). Remaining HTTP and SQLite timing choices are in the [timeout policy inventory](design-notes.md#timeout-policy-inventory).
 
 ## API contract and compatibility
 
