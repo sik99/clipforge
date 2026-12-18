@@ -24,14 +24,14 @@ The following types apply to `POST /api/v1/jobs/{jobId}/source`. Each returns HT
 
 - **Type** `/problems/job-ended`
 - **HTTP status** `409 Conflict`
-- **When it occurs** The job succeeded, failed, was cancelled, or was abandoned. This includes a waiting job whose deadline has been reached at the [upload admission decision](project-brief.md#stage-duration-and-transfer-limits). This type takes precedence if an ended job also has an accepted source.
+- **When it occurs** The job succeeded, failed, was cancelled, or was abandoned. This includes a waiting job whose deadline has been reached at the [upload admission decision](../architecture/deadlines-and-retention.md#stage-duration-and-transfer-limits). This type takes precedence if an ended job also has an accepted source.
 - **Caller action** Stop attempting to upload to this job.
 
 ## Generic request errors
 
 Send `type: about:blank` explicitly when the response has no application-specific problem type. Use the standard HTTP status phrase as the title and add a useful detail for the occurrence. For example, when a result is pending, the download operation returns `409 Conflict` and directs the caller to the job status endpoint. A caller that encounters an unknown type can fall back to the HTTP status. An operation that encounters identified temporary SQLite unavailability returns `503 Service Unavailable` when a response can be sent. The API also returns `503` for new jobs and upload attempts while the conversion worker is stopped after exhausting its outcome-write retries. Unexpected failures use `500 Internal Server Error`.
 
-A successful job read reports the recorded conversion failure code and message in the job representation. See the [API contract](project-brief.md#api-contract-and-compatibility).
+A successful job read reports the recorded conversion failure code and message in the job representation. See the [client-visible failure information](v1.md#client-visible-failure-information).
 
 ## Documentation in local v1
 

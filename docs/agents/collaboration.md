@@ -10,7 +10,7 @@ Before a decision that changes service boundaries, communication patterns, data 
 2. Explain viable options and their trade-offs at the level needed for the owner's choice. Recommend an option when useful, and identify assumptions.
 3. Wait for the owner's decision before implementing the affected design. Record the decision in its authoritative document.
 
-Use existing owner decisions without requesting repeated approval. Agents can choose routine implementation details within those boundaries, including local code organization and function implementations. Escalate an implementation choice when it materially changes system behavior, the operational model, or architectural constraints. Concrete library recommendations are welcome; keep tentative preferences distinct from settled decisions.
+Use existing owner decisions without requesting repeated approval. Ask short batches of related design questions the owner can answer on a phone. Present tightly coupled choices together with their trade-offs and your recommendation. Agents can choose routine implementation details within those boundaries, including local code organization and function implementations. Escalate an implementation choice when it materially changes system behavior, the operational model, or architectural constraints. Concrete library recommendations are welcome; keep tentative preferences distinct from settled decisions.
 
 ## Documentation intake
 
@@ -18,13 +18,15 @@ Consult the [project brief](../project-brief.md) for the active phase and scope.
 
 As the owner supplies context, update the relevant source of truth in the same session:
 
-- Goals, scope, constraints, technology direction, and open design questions: [project brief](../project-brief.md).
-- Technical rationale and candidate evolution triggers: [design notes](../design-notes.md).
-- Optional benchmark and architectural intuition exercises: [learning ideas](../learning-experiments.md).
+- Goals, scope, phase, and the remaining cross-topic decisions: [project brief](../project-brief.md).
+- Current system behavior and its rationale: the relevant [architecture topic](../README.md). HTTP behavior belongs in the [v1 contract](../api/v1.md), and browser orchestration belongs in the [browser workflow](../api/v1-workflow.md).
+- Tool comparisons: the relevant [server](../research/server-api-tooling.md) or [browser](../research/browser-client-tooling.md) research page. Candidate architecture changes belong with the [evolution triggers](../learning/evolution-triggers.md).
+- Release checks and agreed workload baseline: [v1 verification](../verification/v1.md).
+- Optional benchmark and architectural intuition exercises: [learning ideas](../learning/experiments.md).
 - Brief human-facing architecture summaries for released versions: [WHATSNEW.md](../../WHATSNEW.md).
 - Collaboration rules: this file; keep universally necessary instructions in [AGENTS.md](../../AGENTS.md).
 - Directory responsibilities: [repository layout](../repository-layout.md).
-- Third-party software licensing decisions, obligations, evidence, and checkpoints: [dependency licensing guide](../dependency-licensing.md).
+- Third-party software licensing decisions, obligations, evidence, and checkpoints: [dependency licensing guide](../licensing/README.md).
 - Resolved domain terms: root `GLOSSARY.md`, created lazily following [domain conventions](domain.md).
 - Feature specifications and actionable work: local files following [issue tracker conventions](issue-tracker.md), with [triage labels](triage-labels.md) when applicable.
 - Significant architectural decisions: `docs/adr/`, following the domain-modeling skill when a real trade-off produces an owner decision that is costly to reverse and needs its rationale preserved.
@@ -41,6 +43,6 @@ Use the repository's existing Matt Pocock skill conventions for local specs, per
 
 Create documents and directories when they contain useful information. Record concise validation evidence with completed work. Add an operational guide or experiment record when there is an actual procedure or result to preserve.
 
-When planning or reviewing a system version or stage, consult the [benchmark and architecture learning ideas](../learning-experiments.md) and bring up the relevant options for the owner's selection. Apply the exercises they choose and keep deferred ideas as candidates. If they choose to predict a bottleneck without AI assistance, let them state and record their hypothesis before offering recommendations. When a version is released, add a very brief description of its delivered architecture to [WHATSNEW.md](../../WHATSNEW.md).
+When planning or reviewing a system version or stage, consult the [benchmark and architecture learning ideas](../learning/experiments.md) and bring up the relevant options for the owner's selection. Apply the exercises they choose and keep deferred ideas as candidates. If they choose to predict a bottleneck without AI assistance, let them state and record their hypothesis before offering recommendations. When a version is released, add a very brief description of its delivered architecture to [WHATSNEW.md](../../WHATSNEW.md).
 
-At version or stage planning and review, also consult the [licensing checkpoints](../dependency-licensing.md#checkpoints-for-every-licensed-dependency). Carry applicable actions into the relevant specs and release work, and link completion evidence from the guide. Evaluate triggers before the action that introduces an obligation, including distributions made before a formal release.
+At version or stage planning and review, also consult the [licensing checkpoints](../licensing/README.md#checkpoints-for-every-licensed-dependency). Carry applicable actions into the relevant specs and release work, and link completion evidence from the guide. Evaluate triggers before the action that introduces an obligation, including distributions made before a formal release.

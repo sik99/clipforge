@@ -22,7 +22,7 @@ Possible practices to select for an experiment:
 - Check that the load generator has headroom. Separate application saturation from limits of the generator, host, routing, storage, or network.
 - Check correctness alongside jobs completed per minute, API latency and completion percentiles, errors, resource use, CPU throttling, garbage collection, database waits, queue length, and oldest-job age. A fast acknowledgment is different from a successfully completed conversion.
 - Vary encoder threading, concurrent jobs within one process, and independently deployed instances as separate variables. Adding replicas with additional resource budgets can model added nodes within host capacity; a fixed-total-budget comparison answers a different efficiency question.
-- Define timing boundaries, including client versus server measurements, connection reuse, upload completion, job acceptance, result readiness, and completed download. The existing [design notes](design-notes.md#measurement-and-topology-limits) explain transfer stages and topology limits.
+- Define timing boundaries, including client versus server measurements, connection reuse, upload completion, job acceptance, result readiness, and completed download. The existing [design notes](#measurement-and-topology-limits) explain transfer stages and topology limits.
 
 ## Video workloads
 
@@ -33,11 +33,11 @@ Candidate workload design:
 - Compare isolated conversions, concurrent submissions, status queries during conversion, and competing uploads/downloads. Vary one factor at a time when trying to explain an observed limit.
 - Compare steady arrivals with bursts and sustained overload. Observe arrival and completion rates, backlog, queue age, API responsiveness, and recovery after load falls.
 
-Benchmark execution could use scenario scripts with an optional suite runner, or a reusable load generator. Choose when needed; see the [repository layout](repository-layout.md) for placement.
+Benchmark execution could use scenario scripts with an optional suite runner, or a reusable load generator. Choose when needed; see the [repository layout](../repository-layout.md) for placement.
 
 ## Failures and overload
 
-The owner wants to learn by observing, evaluating, and debugging backlog growth, supported by v1's confirmed [absence of an application-defined waiting-conversion count limit](project-brief.md#first-version-user-flow-and-scope). The observability feature, including backlog metrics and dashboards, is deferred beyond v1. This learning objective does not establish a v1 instrumentation requirement, benchmark script, arrival profile, telemetry stack, metric set, or alert policy. Resolve those details during later observability and experiment design.
+The owner wants to learn by observing, evaluating, and debugging backlog growth, supported by v1's confirmed [absence of an application-defined waiting-conversion count limit](../architecture/job-lifecycle.md#job-lifecycle). The observability feature, including backlog metrics and dashboards, is deferred beyond v1. This learning objective does not establish a v1 instrumentation requirement, benchmark script, arrival profile, telemetry stack, metric set, or alert policy. Resolve those details during later observability and experiment design.
 
 Possible experiments as the relevant components become available:
 
@@ -78,4 +78,14 @@ If the owner chooses to persist predictions and results, an experiment record co
 
 Raw telemetry and large media/results may need a separate retention choice. A concise versioned record can preserve conclusions and reproducibility details even when large outputs remain local. Storage, artifact retention, and a mandatory record template are not selected.
 
-The human-facing [WHATSNEW.md](../WHATSNEW.md) provides a brief architecture summary for each released version. Detailed experiment evidence can be linked from a version entry when available.
+The human-facing [WHATSNEW.md](../../WHATSNEW.md) provides a brief architecture summary for each released version. Detailed experiment evidence can be linked from a version entry when available.
+
+## Measurement and topology limits
+
+For a stored-file flow, measure each bulk-transfer leg: client upload, worker input read, worker output publication, and client download. Also measure queue wait and conversion. Transfer can dominate total turnaround; distinguish result-ready time from time until download completes. Some stages may overlap if formats and processing allow it.
+
+Benchmark job concurrency together with encoder threading: one conversion may already use multiple cores. CPU quotas can cause periodic throttling and affect short-request tail latency. Interpret latency alongside resource usage, throttling, disk/network contention, queue age, completion time, and errors.
+
+Several containers on one host share CPU, memory, storage bandwidth, and a failure domain. Additional replicas model more capacity only within real host headroom. A single-host lab can exercise real protocols but cannot demonstrate independent host failures, disks, or multi-host bandwidth. Record topology and resource budgets alongside results. The owner selected direct execution on their own computer for v1. Resource budgets remain open. Rented or managed infrastructure, if considered later, would change operator effort, cost, transfer latency, and network dependencies.
+
+See [v1 verification](../verification/v1.md) for the agreed baseline and [evolution triggers](evolution-triggers.md) for candidate responses to observed limits.
